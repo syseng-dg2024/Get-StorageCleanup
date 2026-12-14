@@ -87,10 +87,12 @@
         # N-able cache
         # $np = 'C:\Program Files (x86)\N-able Technologies\NablePatchCache' # Server cache, lets leave this alone
         $np = 'C:\ProgramData\MspPlatform\FileCacheServiceAgent\cache' # Client cache
+        $nparchives = 'C:\ProgramData\MspPlatform\PME\archives'
         if (Test-Path $np) {
             $n = (Get-ChildItem $np -Recurse -File -ErrorAction SilentlyContinue).Count
-            Write-CleanupLog "Deleting $n files from N-able cache."
+            Write-CleanupLog "Deleting $n files from N-able patch cache and archives..."
             Remove-Item "$np\*" -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item "$nparchives\*" -Recurse -Force -ErrorAction SilentlyContinue
             $Deleted += $n
         } else { Write-CleanupLog 'N-able Patch Cache not found - skipping.' }
 
