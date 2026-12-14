@@ -32,19 +32,19 @@
         Write-CleanupLog "Start Free Space: $BeforeGB GB ($BeforePct% free)"
         Write-CleanupLog '======================================================'
 
-        # [1/9] Pending reboot
-        Write-CleanupLog '[1/9] Checking for pending reboots...'
+        # Pending reboot
+        Write-CleanupLog 'Checking for pending reboots...'
         $reasons = Get-PendingReboot
         if ($reasons.Count -gt 0) {
             foreach ($r in $reasons) { Write-CleanupLog "WARNING: Pending Reboot - $r" }
             Write-CleanupLog 'WARNING: DISM may hang with a pending reboot. Proceeding anyway.'
         } else { Write-CleanupLog 'No pending reboot detected.' }
 
-        # [2/9] DISM
+        # DISM
         if ($SkipDism) {
-            Write-CleanupLog '[2/9] DISM skipped by parameter.'
+            Write-CleanupLog 'DISM skipped by parameter.'
         } else {
-            Write-CleanupLog '[2/9] Starting DISM Component Cleanup...'
+            Write-CleanupLog 'Starting DISM Component Cleanup...'
             $so = Join-Path $LogFolder 'dism_stdout.tmp'; $se = Join-Path $LogFolder 'dism_stderr.tmp'
             $p = Start-Process 'dism.exe' -ArgumentList '/online /Cleanup-Image /StartComponentCleanup /NoRestart' -PassThru -NoNewWindow -RedirectStandardOutput $so -RedirectStandardError $se
             $TimeoutMs = $DismTimeoutMinutes * 60000; $Beat = 30000; $el = 0
@@ -62,15 +62,15 @@
             }
         }
 
-        # [3/9] Stop services
+        # Stop services
         $Services = @('wuauserv','bits','cryptsvc'); $Nable = 'N-able Patch Repository Service'
-        Write-CleanupLog "[3/9] Stopping services: $($Services -join ', '), $Nable"
+        Write-CleanupLog "Stopping services: $($Services -join ', '), $Nable"
         Stop-Service -Name $Services -Force -ErrorAction SilentlyContinue
         Stop-Service -Name $Nable -Force -ErrorAction SilentlyContinue
 
-        # [4/9] IIS
+        # IIS
         if (Test-Path 'C:\inetpub\logs\LogFiles\') {
-            Write-CleanupLog "[4/9] Compressing IIS logs older than $DaysToDelete days..."
+            Write-CleanupLog "Compressing IIS logs older than $DaysToDelete days..."
             $dirs = Get-ChildItem 'C:\inetpub\logs\LogFiles\' -Include *.log -Recurse -ErrorAction SilentlyContinue |
                 Where-Object { $_.LastWriteTime -lt $Cutoff -and $_.Attributes -notmatch 'Compressed' } |
                 Select-Object -ExpandProperty DirectoryName -Unique
@@ -82,27 +82,40 @@
             $fr = 'C:\inetpub\logs\FailedReqLogFiles'
             if (Test-Path $fr) { Start-Process 'compact.exe' -ArgumentList "/c /s:`"$fr`"" -Wait -NoNewWindow }
             Write-CleanupLog "IIS compression complete. Directories: $(@($dirs).Count)"
-        } else { Write-CleanupLog '[4/9] IIS log path not found - skipping.' }
+        } else { Write-CleanupLog 'IIS log path not found - skipping.' }
 
-        # [5/9] N-able cache
-        $np = 'C:\Program Files (x86)\N-able Technologies\NablePatchCache'
+        # N-able cache
+        # $np = 'C:\Program Files (x86)\N-able Technologies\NablePatchCache' # Server cache, lets leave this alone
+        $np = 'C:\ProgramData\MspPlatform\FileCacheServiceAgent\cache' # Client cache
         if (Test-Path $np) {
             $n = (Get-ChildItem $np -Recurse -File -ErrorAction SilentlyContinue).Count
-            Write-CleanupLog "[5/9] Deleting $n files from N-able cache."
+            Write-CleanupLog "Deleting $n files from N-able cache."
             Remove-Item "$np\*" -Recurse -Force -ErrorAction SilentlyContinue
             $Deleted += $n
-        } else { Write-CleanupLog '[5/9] N-able Patch Cache not found - skipping.' }
+        } else { Write-CleanupLog 'N-able Patch Cache not found - skipping.' }
 
-        # [6/9] Temp & bloat
+        # Temp & bloat
         $targets = @(
-            'C:\Windows\Temp\*','C:\Users\*\AppData\Local\Temp\*','C:\Windows\SoftwareDistribution\Download\*',
-            'C:\Windows\SoftwareDistribution\DataStore\Logs\*','C:\Windows\System32\config\systemprofile\AppData\Local\Temp\*',
+            'C:\Windows\Temp\*',
+            'C:\Windows\LiveKernelReports\*',
+            'C:\Windows\Logs\WindowsUpdate\*',  
+            'C:\Users\*\AppData\Local\Temp\*',
+            'C:\Windows\SoftwareDistribution\Download\*',
+            'C:\Windows\SoftwareDistribution\DataStore\Logs\*',
+            'C:\Windows\System32\config\systemprofile\AppData\Local\Temp\*',
             'C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\Windows\INetCache\*',
             'C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache\*',
-            'C:\ProgramData\Microsoft\Windows\WER\ReportQueue\*','C:\ProgramData\Microsoft\Windows\WER\ReportArchive\*',
-            'C:\Windows\Logs\CBS\*','C:\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*',
+            'C:\Windows\SysWOW64\config\systemprofile\AppData\Local\Downloaded Installations\*',
+            'C:\ProgramData\Microsoft\Windows\WER\ReportQueue\*',
+            'C:\ProgramData\Microsoft\Windows\WER\ReportArchive\*',
+            'C:\ProgramData\Microsoft\Windows\WER\Temp\*',
+            'C:\ProgramData\Microsoft\Windows\DeliveryOptimization\Cache\*',
+            'C:\ProgramData\Microsoft\Diagnosis\ETLLogs\*',  
+            'C:\Windows\Logs\CBS\*',
+            'C:\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*',
+            'C:\Users\*\AppData\Local\CrashDumps\*',
             'C:\Users\*\AppData\Local\Microsoft\Windows\INetCache\*')
-        Write-CleanupLog '[6/9] Purging temporary files and system bloat...'
+        Write-CleanupLog 'Purging temporary files and system bloat...'
         foreach ($t in $targets) {
 
             $files = Get-ChildItem $t -Recurse -File -ErrorAction SilentlyContinue |
@@ -116,16 +129,35 @@
             Write-CleanupLog "Path '$t' - $($files.Count) file(s) deleted."
         }
 
-        # [7/9] Archives
-        Write-CleanupLog '[7/9] Removing old archived logs from C:\Windows\Logs\...'
+        # Stale JIT profiles (C:\Users\*_jit)
+        Write-CleanupLog "Removing JIT profiles (*_jit) unused for $DaysToDelete+ days..."
+        $jitRemoved = 0
+        $jitProfiles = Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue |
+            Where-Object { $_.LocalPath -like 'C:\Users\*_jit' -and -not $_.Loaded -and -not $_.Special }
+        foreach ($pr in $jitProfiles) {
+            $nt = Get-Item -LiteralPath (Join-Path $pr.LocalPath 'NTUSER.DAT') -Force -ErrorAction SilentlyContinue
+            if (-not $nt) { Write-CleanupLog "SKIP: $($pr.LocalPath) - no NTUSER.DAT, last use unknown."; continue }
+            if ($nt.LastWriteTime -lt $Cutoff) {
+                Write-CleanupLog "ACTION: Removing profile $($pr.LocalPath) (last used $($nt.LastWriteTime.ToString('MM-dd-yyyy hh:mm tt')))"
+                Remove-CimInstance -InputObject $pr -ErrorAction SilentlyContinue
+                if (Test-Path -LiteralPath $pr.LocalPath) { Write-CleanupLog "WARNING: $($pr.LocalPath) still present after removal (files in use?)." }
+                else { $jitRemoved++ }
+            } else {
+                Write-CleanupLog "SKIP: $($pr.LocalPath) - used within $DaysToDelete days."
+            }
+        }
+        Write-CleanupLog "JIT profiles removed: $jitRemoved"
+
+        # Archives
+        Write-CleanupLog 'Removing old archived logs from C:\Windows\Logs\...'
         $ac = 0
         Get-ChildItem 'C:\Windows\Logs\*' -Include *.cab,*.gz,*.zip -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -lt $Cutoff -and $_.Name -notlike '*.log' -and $_.Attributes -notmatch 'ReparsePoint' } |
             ForEach-Object { Write-CleanupLog "ACTION: Deleted Archive $($_.FullName)"; Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue; $Deleted++; $ac++ }
         Write-CleanupLog "Archives removed: $ac"
 
-        # [8/9] Recycle bin + minidumps
-        Write-CleanupLog '[8/9] Emptying Recycle Bin...'
+        # Recycle bin + minidumps
+        Write-CleanupLog 'Emptying Recycle Bin...'
         try { Clear-RecycleBin -Force -ErrorAction Stop; Write-CleanupLog 'Recycle Bin emptied.' }
         catch { Write-CleanupLog "WARNING: Recycle Bin empty or inaccessible - $($_.Exception.Message)" }
         if (Test-Path 'C:\Windows\Minidump') {
@@ -135,8 +167,8 @@
             Write-CleanupLog "Minidumps removed: $dc"
         }
 
-        # [9/9] Restart services
-        Write-CleanupLog '[9/9] Restarting services...'
+        # Restart services
+        Write-CleanupLog 'Restarting services...'
         Start-Service -Name $Services -ErrorAction SilentlyContinue
         Start-Service -Name $Nable -ErrorAction SilentlyContinue
 
@@ -162,6 +194,7 @@
   TOTAL SPACE GAINED:   $Gained GB
   FILES DELETED:        $Deleted
   FILES COMPRESSED:     $Compressed
+  JIT PROFILES REMOVED: $jitRemoved
   Log: $($script:CleanupLogPath)
   Completed: $(Get-Date -Format 'MM-dd-yyyy hh:mm:ss tt')
 =======================================================
