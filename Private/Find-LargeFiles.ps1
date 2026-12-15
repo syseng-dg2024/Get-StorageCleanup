@@ -49,15 +49,15 @@
                 if ($dot -ge 0) { $ext = $full.Substring($dot).ToLower() }
                 if ($extLower -notcontains $ext) { continue }
             }
-            $hits += [pscustomobject]@{ Size = [long]$Matches[1]; Path = $full }
+            $hits += ,@([long]$Matches[1], $full)
         }
     }
     Remove-Item $outFile -Force -ErrorAction SilentlyContinue
 
     # Only the top N need real file objects (Write-FileResults expects FileInfo)
     $found = @()
-    foreach ($h in ($hits | Sort-Object Size -Descending | Select-Object -First $Top)) {
-        $fi = Get-Item -LiteralPath $h.Path -Force -ErrorAction SilentlyContinue
+    foreach ($h in ($hits | Sort-Object { $_[0] } -Descending | Select-Object -First $Top)) {
+        $fi = Get-Item -LiteralPath $h[1] -Force -ErrorAction SilentlyContinue
         if ($fi) { $found += $fi }
     }
 
