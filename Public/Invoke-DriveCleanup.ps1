@@ -10,9 +10,9 @@
     $TaskName           = 'Start-ServerCleanup'
     $DaysToDelete       = $script:Config.DaysToDelete
     $LogFolder          = $script:Config.LogFolder
-    $DismTimeoutMinutes = $script:Config.DismTimeoutMinutes
+    #$DismTimeoutMinutes = $script:Config.DismTimeoutMinutes
     $ReportFilesOverMB  = $script:Config.CleanupLargeFileReportMB
-    $SkipDism           = $false
+    #$SkipDism           = $false
 
     if (-not (Test-Path $LogFolder)) { New-Item -ItemType Directory -Path $LogFolder | Out-Null }
     $script:CleanupLogPath = Join-Path $LogFolder "StorageCleanup_$(Get-Date -Format 'MM-dd-yyyy_hhmmtt').log"
@@ -42,9 +42,9 @@
         $reasons = Get-PendingReboot
         if ($reasons.Count -gt 0) {
             foreach ($r in $reasons) { Write-CleanupLog "WARNING: Pending Reboot - $r" }
-            Write-CleanupLog 'WARNING: DISM may hang with a pending reboot. Proceeding anyway.'
+            #Write-CleanupLog 'WARNING: DISM may hang with a pending reboot. Proceeding anyway.'
         } else { Write-CleanupLog 'No pending reboot detected.' }
-
+<#
         # DISM
         if ($SkipDism) {
             Write-CleanupLog 'DISM skipped by parameter.'
@@ -66,7 +66,7 @@
                 }
             }
         }
-
+#>
         # Stop services
         Write-CleanupLog "Stopping services: $($Services -join ', '), $Nable"
         Stop-Service -Name $Services -Force -ErrorAction SilentlyContinue
