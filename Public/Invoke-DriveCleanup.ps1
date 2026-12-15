@@ -17,8 +17,13 @@
     if (-not (Test-Path $LogFolder)) { New-Item -ItemType Directory -Path $LogFolder | Out-Null }
     $script:CleanupLogPath = Join-Path $LogFolder "StorageCleanup_$(Get-Date -Format 'MM-dd-yyyy_hhmmtt').log"
     $script:CleanupBuffer  = @()
+    $script:CleanupConsole = -not $RunningAsTask
     $Deleted = 0; $Compressed = 0
     $Cutoff = (Get-Date).AddDays(-$DaysToDelete)
+
+    # Services to stop during cleanup (DISM, IIS, N-able)
+    $Services = @('wuauserv','bits','cryptsvc') 
+    $Nable = 'N-able Patch Repository Service'
 
     try {
         $c0 = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
@@ -63,7 +68,6 @@
         }
 
         # Stop services
-        $Services = @('wuauserv','bits','cryptsvc'); $Nable = 'N-able Patch Repository Service'
         Write-CleanupLog "Stopping services: $($Services -join ', '), $Nable"
         Stop-Service -Name $Services -Force -ErrorAction SilentlyContinue
         Stop-Service -Name $Nable -Force -ErrorAction SilentlyContinue
@@ -85,16 +89,16 @@
         } else { Write-CleanupLog 'IIS log path not found - skipping.' }
 
         # N-able cache
-        # $np = 'C:\Program Files (x86)\N-able Technologies\NablePatchCache' # Server cache, lets leave this alone
-        $np = 'C:\ProgramData\MspPlatform\FileCacheServiceAgent\cache' # Client cache
-        $nparchives = 'C:\ProgramData\MspPlatform\PME\archives'
-        if (Test-Path $np) {
-            $n = (Get-ChildItem $np -Recurse -File -ErrorAction SilentlyContinue).Count
-            Write-CleanupLog "Deleting $n files from N-able patch cache and archives..."
-            Remove-Item "$np\*" -Recurse -Force -ErrorAction SilentlyContinue
-            Remove-Item "$nparchives\*" -Recurse -Force -ErrorAction SilentlyContinue
-            $Deleted += $n
-        } else { Write-CleanupLog 'N-able Patch Cache not found - skipping.' }
+        # 'C:\Program Files (x86)\N-able Technologies\NablePatchCache' is the server cache, leave alone
+        foreach ($np in @('C:\ProgramData\MspPlatform\FileCacheServiceAgent\cache','C:\ProgramData\MspPlatform\PME\archives')) {
+            if (-not (Test-Path $np)) { Write-CleanupLog "N-able path not found - skipping: $np"; continue }
+            Write-CleanupLog "Cleaning N-able path: $np"
+            $n = 0
+            foreach ($f in (Get-ChildItem $np -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -notmatch 'ReparsePoint' })) {
+                if (Remove-CleanupFile $f.FullName) { $Deleted++; $n++ }
+            }
+            Write-CleanupLog "N-able '$np' - $n file(s) deleted."
+        }
 
         # Temp & bloat
         $targets = @(
@@ -116,19 +120,21 @@
             'C:\Windows\Logs\CBS\*',
             'C:\Windows\ServiceProfiles\LocalService\AppData\Local\FontCache\*',
             'C:\Users\*\AppData\Local\CrashDumps\*',
+            'C:\Windows\ServiceProfiles\LocalService\AppData\Local\Temp\*',
+            'C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Temp\*',
+            'C:\Users\*\AppData\Local\Microsoft\Windows\WER\*',
+            'C:\Windows\System32\LogFiles\WMI\RtBackup\*',
+            'C:\Windows\System32\LogFiles\HTTPERR\*',
             'C:\Users\*\AppData\Local\Microsoft\Windows\INetCache\*')
         Write-CleanupLog 'Purging temporary files and system bloat...'
+        
         foreach ($t in $targets) {
-
-            $files = Get-ChildItem $t -Recurse -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.LastWriteTime -lt $Cutoff -and $_.Name -notlike '*.log' -and $_.Attributes -notmatch 'ReparsePoint' }
-            if ($files) {
-                $files | Select-Object -First 5 | ForEach-Object { Write-CleanupLog "ACTION: Deleted $($_.FullName)" }
-                if ($files.Count -gt 5) { Write-CleanupLog "... and $($files.Count - 5) more in $t" }
-                $files | Remove-Item -Force -ErrorAction SilentlyContinue
-                $Deleted += $files.Count
-            }
-            Write-CleanupLog "Path '$t' - $($files.Count) file(s) deleted."
+            $cnt   = 0
+            $logOK = $t -match '\\Temp\\|\\HTTPERR\\|\\Logs\\CBS\\'
+            $files = Get-ChildItem $t -Recurse -File -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -lt $Cutoff -and ($logOK -or $_.Name -notlike '*.log') -and $_.Attributes -notmatch 'ReparsePoint' }
+            foreach ($f in $files) { if (Remove-CleanupFile $f.FullName) { $Deleted++; $cnt++ } }
+            Write-CleanupLog "Path '$t' - $cnt file(s) deleted."
         }
 
         # Stale JIT profiles (C:\Users\*_jit)
@@ -155,17 +161,21 @@
         $ac = 0
         Get-ChildItem 'C:\Windows\Logs\*' -Include *.cab,*.gz,*.zip -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.LastWriteTime -lt $Cutoff -and $_.Name -notlike '*.log' -and $_.Attributes -notmatch 'ReparsePoint' } |
-            ForEach-Object { Write-CleanupLog "ACTION: Deleted Archive $($_.FullName)"; Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue; $Deleted++; $ac++ }
+            ForEach-Object { if (Remove-CleanupFile $_.FullName) { $Deleted++; $ac++ } }
         Write-CleanupLog "Archives removed: $ac"
 
         # Recycle bin + minidumps
         Write-CleanupLog 'Emptying Recycle Bin...'
-        try { Clear-RecycleBin -Force -ErrorAction Stop; Write-CleanupLog 'Recycle Bin emptied.' }
-        catch { Write-CleanupLog "WARNING: Recycle Bin empty or inaccessible - $($_.Exception.Message)" }
+        foreach ($bin in (Get-ChildItem 'C:\$Recycle.Bin' -Force -Directory -ErrorAction SilentlyContinue)) {
+            foreach ($f in (Get-ChildItem -LiteralPath $bin.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -notmatch 'ReparsePoint' })) {
+                if (Remove-CleanupFile $f.FullName) { $Deleted++ }
+            }
+        }
+        
         if (Test-Path 'C:\Windows\Minidump') {
             $dc = 0
             Get-ChildItem 'C:\Windows\Minidump' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $Cutoff } |
-                ForEach-Object { Write-CleanupLog "ACTION: Deleted Minidump $($_.FullName)"; Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue; $Deleted++; $dc++ }
+                ForEach-Object { if (Remove-CleanupFile $_.FullName) { $Deleted++; $dc++ } }
             Write-CleanupLog "Minidumps removed: $dc"
         }
 
@@ -204,6 +214,8 @@
     } catch {
         Write-CleanupLog "FATAL ERROR: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
     } finally {
+        if ($Services) { Start-Service -Name $Services -ErrorAction SilentlyContinue }
+        if ($Nable)    { Start-Service -Name $Nable    -ErrorAction SilentlyContinue }
         Clear-CleanupLogBuffer
         if ($RunningAsTask -and (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
             Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false

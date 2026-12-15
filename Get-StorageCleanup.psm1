@@ -19,6 +19,7 @@ $script:Config = @{
     FolderThresholdMB        = 1024        # analysis: minimum folder size to list
     FileThresholdMB          = 500         # analysis: minimum file size to list (.bak etc.)
     FileTop                  = 25          # analysis: top N files per level
+    LogEveryDeletion         = $true
 }
 
 # Create log folder if it doesn't exist
