@@ -32,12 +32,14 @@
     $outFile = Join-Path $env:TEMP "gsc_big_$PID.out"
     $rcArgs  = "`"$src`" NULL /L /E /XJ /R:0 /W:0 /BYTES /FP /NC /NDL /NJH /NJS /NP /MIN:$minBytes /XD `"System Volume Information`" `"`$RECYCLE.BIN`""
     $p = Start-Process robocopy.exe -ArgumentList $rcArgs -PassThru -NoNewWindow -RedirectStandardOutput $outFile
-    if (-not $p.WaitForExit($timeout * 1000)) {
+    $waited = 0
+    while (-not $p.HasExited -and $waited -lt ($timeout * 1000)) { Start-Sleep -Milliseconds 200; $waited += 200 }
+    if (-not $p.HasExited) {
         try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch { }
         Write-AnalyzeLog "  TIMEOUT: large-file scan of '$Path' exceeded $timeout sec - results may be incomplete."
     }
 
-    $hits = New-Object System.Collections.ArrayList
+    $hits = @()
     foreach ($line in (Get-Content $outFile -ErrorAction SilentlyContinue)) {
         if ($line -match '^\s*(\d+)\s+(\S.*)$') {
             $full = $Matches[2].Trim()
@@ -47,7 +49,7 @@
                 if ($dot -ge 0) { $ext = $full.Substring($dot).ToLower() }
                 if ($extLower -notcontains $ext) { continue }
             }
-            [void]$hits.Add([pscustomobject]@{ Size = [long]$Matches[1]; Path = $full })
+            $hits += [pscustomobject]@{ Size = [long]$Matches[1]; Path = $full }
         }
     }
     Remove-Item $outFile -Force -ErrorAction SilentlyContinue
