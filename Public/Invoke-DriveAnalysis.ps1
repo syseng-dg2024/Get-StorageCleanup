@@ -9,7 +9,7 @@
 
     $root = "$drive\"
     $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$drive'"
-    $pctUsed = [math]::Round((($disk.Size - $disk.FreeSpace) / $disk.Size) * 100, 1)
+    $pctUsed = '{0:N1}' -f ((($disk.Size - $disk.FreeSpace) / $disk.Size) * 100)
     Write-AnalyzeLog
     Write-AnalyzeLog ("Total capacity of {0} - {1:N0} GB" -f $drive, ($disk.Size / 1GB))
     Write-AnalyzeLog ("Free space on {0} - {1:N0} GB / {2:N0} MB" -f $drive, ($disk.FreeSpace / 1GB), ($disk.FreeSpace / 1MB))
@@ -26,6 +26,23 @@
             $h = "Top $Top largest folders in $path (largest first):"
             Write-AnalyzeLog $h; Write-AnalyzeLog ('-' * $h.Length)
             Write-FolderResults -SortedResults $res
+        }
+        # Second level for the biggest folders (drive root only)
+        if ($path.TrimEnd('\') -eq $drive) {
+            Write-AnalyzeLog
+            Write-AnalyzeLog 'Largest subfolders of the top 4 folders:'
+            Write-AnalyzeLog '----------------------------------------'
+            foreach ($top in ($res | Select-Object -First 4)) {
+                $sub2 = @()
+                foreach ($d in (Get-ChildItem -LiteralPath $top['Path'] -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -notmatch 'ReparsePoint' })) {
+                    $sz = Measure-FolderSize -Path $d.FullName -TimeoutSec 120
+                    if ($sz -ge 200MB) { $sub2 += ,@([long]$sz, $d.FullName) }
+                }
+                Write-AnalyzeLog "  $($top['Path'])"
+                foreach ($x in ($sub2 | Sort-Object { $_[0] } -Descending | Select-Object -First 8)) {
+                    Write-AnalyzeLog ("    {0,10:N0} MB  {1}" -f ($x[0] / 1MB), $x[1])
+                }
+            }
         }
         Write-AnalyzeLog
         Find-LargeFiles -Path $path -ThresholdMB $script:Config.FileThresholdMB -Top $script:Config.FileTop
