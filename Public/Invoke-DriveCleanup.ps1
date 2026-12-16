@@ -23,7 +23,11 @@
 
     # Services to stop during cleanup (DISM, IIS, N-able)
     $Services = @('wuauserv','bits','cryptsvc') 
-    $Nable = 'N-able Patch Repository Service'
+    $IsNablePatchClient = 'File Cache Service Agent'
+
+    # Patch management server detection (N-able patch server has the server cache folder and/or repository service)
+    $IsNablePatchServer = (Test-Path 'C:\Program Files (x86)\N-able Technologies\NablePatchCache') -or
+                     (@(Get-Service -Name 'N-able Patch Repository Service' -ErrorAction SilentlyContinue).Count -gt 0)
 
     try {
         $c0 = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
@@ -38,7 +42,12 @@
         Write-CleanupLog '======================================================'
 
         # Pending reboot
+        if ($IsNablePatchServer) { Write-CleanupLog 'Patch management server detected - patch cache and archives will NOT be cleaned.' }
+        else { Write-CleanupLog 'Not a patch management server.' }
+
+        # Pending reboot
         Write-CleanupLog 'Checking for pending reboots...'
+
         $reasons = Get-PendingReboot
         if ($reasons.Count -gt 0) {
             foreach ($r in $reasons) { Write-CleanupLog "WARNING: Pending Reboot - $r" }
@@ -68,9 +77,9 @@
         }
 #>
         # Stop services
-        Write-CleanupLog "Stopping services: $($Services -join ', '), $Nable"
+        Write-CleanupLog "Stopping services: $($Services -join ', '), $IsNablePatchClient"
         Stop-Service -Name $Services -Force -ErrorAction SilentlyContinue
-        Stop-Service -Name $Nable -Force -ErrorAction SilentlyContinue
+        Stop-Service -Name $IsNablePatchClient -Force -ErrorAction SilentlyContinue
 
         # IIS
         if (Test-Path 'C:\inetpub\logs\LogFiles\') {
@@ -89,8 +98,8 @@
         } else { Write-CleanupLog 'IIS log path not found - skipping.' }
 
         # N-able cache
-        # 'C:\Program Files (x86)\N-able Technologies\NablePatchCache' is the server cache, leave alone
         foreach ($np in @('C:\ProgramData\MspPlatform\FileCacheServiceAgent\cache','C:\ProgramData\MspPlatform\PME\archives')) {
+            if ($IsNablePatchServer) { Write-CleanupLog "SKIP (patch server): $np"; continue }
             if (-not (Test-Path $np)) { Write-CleanupLog "N-able path not found - skipping: $np"; continue }
             Write-CleanupLog "Cleaning N-able path: $np"
             $n = 0
@@ -111,7 +120,6 @@
             'C:\Windows\System32\config\systemprofile\AppData\Local\Temp\*',
             'C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\Windows\INetCache\*',
             'C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache\*',
-            'C:\Windows\SysWOW64\config\systemprofile\AppData\Local\Downloaded Installations\*',
             'C:\ProgramData\Microsoft\Windows\WER\ReportQueue\*',
             'C:\ProgramData\Microsoft\Windows\WER\ReportArchive\*',
             'C:\ProgramData\Microsoft\Windows\WER\Temp\*',
@@ -182,7 +190,7 @@
         # Restart services
         Write-CleanupLog 'Restarting services...'
         Start-Service -Name $Services -ErrorAction SilentlyContinue
-        Start-Service -Name $Nable -ErrorAction SilentlyContinue
+        Start-Service -Name $IsNablePatchClient -ErrorAction SilentlyContinue
 
         # Optional large-file report (report only, never deletes)
         if ($ReportFilesOverMB -gt 0) {
@@ -215,7 +223,7 @@
         Write-CleanupLog "FATAL ERROR: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
     } finally {
         if ($Services) { Start-Service -Name $Services -ErrorAction SilentlyContinue }
-        if ($Nable)    { Start-Service -Name $Nable    -ErrorAction SilentlyContinue }
+        if ($IsNablePatchClient)    { Start-Service -Name $IsNablePatchClient    -ErrorAction SilentlyContinue }
         Clear-CleanupLogBuffer
         if ($RunningAsTask -and (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
             Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
