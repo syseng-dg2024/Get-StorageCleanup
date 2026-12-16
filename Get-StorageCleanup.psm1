@@ -13,7 +13,6 @@ DISCLAIMER: Partly AI-assisted. Review and test in non-production before use on 
 $script:Config = @{
     LogFolder                = (Join-Path $PSScriptRoot 'Logs')   # cleanup logs and analysis reports
     DaysToDelete             = 7           # cleanup: delete files older than this
-    #DismTimeoutMinutes       = 10          # cleanup: kill DISM after this long
     CleanupLargeFileReportMB = 0           # cleanup: >0 adds a report-only list of files this big (0 = off)
     Top                      = 10          # analysis: top N folders per level
     FolderThresholdMB        = 250        # analysis: minimum folder size to list

@@ -1,6 +1,6 @@
 ﻿@{
     RootModule        = 'Get-StorageCleanup.psm1'
-    ModuleVersion     = '2.0.10'
+    ModuleVersion     = '2.0.11'
     GUID              = '6b1f6c0e-3a52-4c1e-9d0b-5a7e2f4c9b11'
     Author            = 'Core Team'
     CompanyName       = 'Systems Engineering'

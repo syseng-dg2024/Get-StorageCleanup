@@ -21,9 +21,9 @@
     $Deleted = 0; $Compressed = 0
     $Cutoff = (Get-Date).AddDays(-$DaysToDelete)
 
-    # Services to stop during cleanup (DISM, IIS, N-able)
-    $Services = @('wuauserv','bits','cryptsvc') 
-    $IsNablePatchClient = 'File Cache Service Agent'
+    # Services stopped during cleanup. Only services running now are stopped and restarted.
+    $Services   = @('wuauserv','bits','cryptsvc','File Cache Service Agent')
+    $WasRunning = @(Get-Service -Name $Services -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | Select-Object -ExpandProperty Name)
 
     # Patch management server detection (N-able patch server has the server cache folder and/or repository service)
     $IsNablePatchServer = (Test-Path 'C:\Program Files (x86)\N-able Technologies\NablePatchCache') -or
@@ -41,7 +41,7 @@
         Write-CleanupLog "Start Free Space: $BeforeGB GB ($BeforePct% free)"
         Write-CleanupLog '======================================================'
 
-        # Pending reboot
+        # Patch server check
         if ($IsNablePatchServer) { Write-CleanupLog 'Patch management server detected - patch cache and archives will NOT be cleaned.' }
         else { Write-CleanupLog 'Not a patch management server.' }
 
@@ -77,9 +77,8 @@
         }
 #>
         # Stop services
-        Write-CleanupLog "Stopping services: $($Services -join ', '), $IsNablePatchClient"
-        Stop-Service -Name $Services -Force -ErrorAction SilentlyContinue
-        Stop-Service -Name $IsNablePatchClient -Force -ErrorAction SilentlyContinue
+        Write-CleanupLog "Stopping services: $($WasRunning -join ', ')"
+        if ($WasRunning) { Stop-Service -Name $WasRunning -Force -ErrorAction SilentlyContinue }
 
         # IIS
         if (Test-Path 'C:\inetpub\logs\LogFiles\') {
@@ -189,8 +188,7 @@
 
         # Restart services
         Write-CleanupLog 'Restarting services...'
-        Start-Service -Name $Services -ErrorAction SilentlyContinue
-        Start-Service -Name $IsNablePatchClient -ErrorAction SilentlyContinue
+        if ($WasRunning) { Start-Service -Name $WasRunning -ErrorAction SilentlyContinue }
 
         # Optional large-file report (report only, never deletes)
         if ($ReportFilesOverMB -gt 0) {
@@ -222,8 +220,7 @@
     } catch {
         Write-CleanupLog "FATAL ERROR: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
     } finally {
-        if ($Services) { Start-Service -Name $Services -ErrorAction SilentlyContinue }
-        if ($IsNablePatchClient)    { Start-Service -Name $IsNablePatchClient    -ErrorAction SilentlyContinue }
+        if ($WasRunning) { Start-Service -Name $WasRunning -ErrorAction SilentlyContinue }
         Clear-CleanupLogBuffer
         if ($RunningAsTask -and (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
             Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
