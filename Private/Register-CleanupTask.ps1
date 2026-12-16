@@ -7,7 +7,7 @@
     $days = $script:Config.DaysToDelete
     Write-Host ' '
     Write-Host "This will delete temp/system files older than $days days, compress IIS logs,"
-    Write-Host 'run DISM component cleanup, clear caches and empty the Recycle Bin.'
+    Write-Host 'clear update/patch caches, remove stale *_jit user profiles and empty the Recycle Bin.'
     Write-Host 'It runs in the background as SYSTEM and the task removes itself when done.'
     Write-Host ' '
     $c = Read-Host 'Type YES to start (anything else cancels)'

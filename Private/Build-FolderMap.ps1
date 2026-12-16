@@ -5,7 +5,7 @@
     $timeout = 300
     if ($script:Config.ScanTimeoutSec) { $timeout = $script:Config.ScanTimeoutSec }
     $tops = Get-ChildItem -Path $RootPath -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } | Select-Object -ExpandProperty FullName
-    $map = @{}; $total = @($tops).Count; $done = 0
+    $map = @{}; $total = @($tops).Count; $done = 0; $script:ScanSkipped = @(); $script:ScanTimedOut = @()
     Write-AnalyzeLog "  Found $total top-level folders. Measuring each..."
     foreach ($folder in $tops) {
         $done++
@@ -14,7 +14,7 @@
         Write-Host ("`r" + ("  [" + ('#' * $filled) + ('-' * (20 - $filled)) + "] $pct%  ($done/$total)  $disp").PadRight(100)) -NoNewline
         $skip = $script:SkipFolders -contains (Split-Path $folder -Leaf).ToLower()
         if ((Get-Item -LiteralPath $folder -Force -ErrorAction SilentlyContinue).Attributes -match 'ReparsePoint') { $skip = $true }
-        if ($skip) { continue }
+        if ($skip) { $script:ScanSkipped += $folder; continue }
 
         $bytes = [long]0
         foreach ($f in (Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue)) { $bytes += $f.Length }
