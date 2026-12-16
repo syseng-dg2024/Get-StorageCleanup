@@ -16,9 +16,9 @@ set "URL=https://github.com/syseng-dg2024/Get-StorageCleanup/archive/refs/heads/
 REM Download if the module folder is missing
 if not exist "%MODPSD1%" (
     echo Get-StorageCleanup not found. Downloading latest from GitHub...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $b='%BASE%'; $z=Join-Path $b 'gsc.zip'; $t=Join-Path $b 'gsc_tmp'; Invoke-WebRequest -UseBasicParsing -Uri '%URL%' -OutFile $z; Expand-Archive $z -DestinationPath $t -Force; $p=(Get-ChildItem $t -Recurse -Filter Get-StorageCleanup.psd1 | Select-Object -First 1).Directory.FullName; Move-Item $p (Join-Path $b 'Get-StorageCleanup'); Remove-Item $z,$t -Recurse -Force"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $b='%BASE%'; $z=Join-Path $b 'gsc.zip'; $t=Join-Path $b 'gsc_tmp'; Invoke-WebRequest -UseBasicParsing -Uri '%URL%' -OutFile $z; Expand-Archive $z -DestinationPath $t -Force; $p=(Get-ChildItem $t -Recurse -Filter Get-StorageCleanup.psd1 | Select-Object -First 1).Directory.FullName; Move-Item $p (Join-Path $b 'Get-StorageCleanup'); Remove-Item $z,$t -Recurse -Force"
     if not exist "%MODPSD1%" (
-        echo ERROR: Download or extract failed. Check internet access to github.com.
+        echo ERROR: Download or extract failed. Check github.com access, or copy the Get-StorageCleanup folder next to this file.
         pause
         exit /b 1
     )
