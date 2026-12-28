@@ -10,9 +10,7 @@
     $TaskName           = 'Start-ServerCleanup'
     $DaysToDelete       = $script:Config.DaysToDelete
     $LogFolder          = $script:Config.LogFolder
-    #$DismTimeoutMinutes = $script:Config.DismTimeoutMinutes
     $ReportFilesOverMB  = $script:Config.CleanupLargeFileReportMB
-    #$SkipDism           = $false
 
     if (-not (Test-Path $LogFolder)) { New-Item -ItemType Directory -Path $LogFolder | Out-Null }
     $script:CleanupLogPath = Join-Path $LogFolder "StorageCleanup_$(Get-Date -Format 'MM-dd-yyyy_hhmmtt').log"
@@ -51,31 +49,8 @@
         $reasons = Get-PendingReboot
         if ($reasons.Count -gt 0) {
             foreach ($r in $reasons) { Write-CleanupLog "WARNING: Pending Reboot - $r" }
-            #Write-CleanupLog 'WARNING: DISM may hang with a pending reboot. Proceeding anyway.'
         } else { Write-CleanupLog 'No pending reboot detected.' }
-<#
-        # DISM
-        if ($SkipDism) {
-            Write-CleanupLog 'DISM skipped by parameter.'
-        } else {
-            Write-CleanupLog 'Starting DISM Component Cleanup...'
-            $so = Join-Path $LogFolder 'dism_stdout.tmp'; $se = Join-Path $LogFolder 'dism_stderr.tmp'
-            $p = Start-Process 'dism.exe' -ArgumentList '/online /Cleanup-Image /StartComponentCleanup /NoRestart' -PassThru -NoNewWindow -RedirectStandardOutput $so -RedirectStandardError $se
-            $TimeoutMs = $DismTimeoutMinutes * 60000; $Beat = 30000; $el = 0
-            while (-not $p.HasExited -and $el -lt $TimeoutMs) {
-                Start-Sleep -Milliseconds $Beat; $el += $Beat
-                Write-CleanupLog ("DISM: Still running... ({0:F1} min)" -f ($el / 60000)); Clear-CleanupLogBuffer
-            }
-            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Write-CleanupLog "ERROR: DISM killed - exceeded $DismTimeoutMinutes min timeout." }
-            else { Write-CleanupLog ("DISM completed in {0:F1} min - Exit Code: {1}" -f ($el / 60000), $p.ExitCode) }
-            foreach ($f in @(@($so,'DISM'),@($se,'DISM ERROR'))) {
-                if (Test-Path $f[0]) {
-                    foreach ($l in (Get-Content $f[0] -ErrorAction SilentlyContinue)) { if ($l.Trim()) { Write-CleanupLog "$($f[1]): $l" } }
-                    Remove-Item $f[0] -Force -ErrorAction SilentlyContinue
-                }
-            }
-        }
-#>
+
         # Stop services
         Write-CleanupLog "Stopping services: $($WasRunning -join ', ')"
         if ($WasRunning) { Stop-Service -Name $WasRunning -Force -ErrorAction SilentlyContinue }
@@ -171,14 +146,14 @@
             ForEach-Object { if (Remove-CleanupFile $_.FullName) { $Deleted++; $ac++ } }
         Write-CleanupLog "Archives removed: $ac"
 
-        # Recycle bin + minidumps
-        Write-CleanupLog 'Emptying Recycle Bin...'
-        foreach ($bin in (Get-ChildItem 'C:\$Recycle.Bin' -Force -Directory -ErrorAction SilentlyContinue)) {
-            foreach ($f in (Get-ChildItem -LiteralPath $bin.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -notmatch 'ReparsePoint' })) {
-                if (Remove-CleanupFile $f.FullName) { $Deleted++ }
-            }
-        }
-        
+        # Recycle Bin (report only, not deleted)
+        $rbFiles = @(Get-ChildItem 'C:\$Recycle.Bin' -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -notmatch 'ReparsePoint' })
+        $rbSum   = $rbFiles | Measure-Object -Property Length -Sum
+        if ($rbFiles.Count -gt 0) { $rbMB = [long]$rbSum.Sum / 1MB } else { $rbMB = 0 }
+        $rbText  = '{0:N0} MB in {1} file(s)' -f $rbMB, $rbFiles.Count
+        Write-CleanupLog "Recycle Bin (not deleted): $rbText"
+
+        # Minidumps
         if (Test-Path 'C:\Windows\Minidump') {
             $dc = 0
             Get-ChildItem 'C:\Windows\Minidump' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $Cutoff } |
@@ -213,6 +188,7 @@
   FILES DELETED:        $Deleted
   FILES COMPRESSED:     $Compressed
   JIT PROFILES REMOVED: $jitRemoved
+  RECYCLE BIN (KEPT):   $rbText
   Log: $($script:CleanupLogPath)
   Completed: $(Get-Date -Format 'MM-dd-yyyy hh:mm:ss tt')
 =======================================================
